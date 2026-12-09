@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: opportunityhub
+    runtime: docker
+    plan: starter          # a persistent disk needs a paid plan; SQLite data is lost without one
+    healthCheckPath: /api/health
+    disk:
+      name: opportunityhub-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: OPPORTUNITYHUB_SECRET_KEY
+        generateValue: true
+      - key: OPPORTUNITYHUB_COOKIE_SECURE
+        value: "1"
+      - key: OPPORTUNITYHUB_DB_PATH
+        value: /data/opportunityhub.db
+      - key: OPPORTUNITYHUB_ADMIN_EMAIL
+        sync: false
+      - key: OPPORTUNITYHUB_ADMIN_PASSWORD
+        sync: false
+      - key: OPPORTUNITYHUB_ADMIN_NAME
+        value: Owner
