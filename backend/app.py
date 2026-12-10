@@ -16,9 +16,21 @@ from werkzeug.routing import BaseConverter
 from werkzeug.security import check_password_hash, generate_password_hash
 
 if __package__:
-    from .database import get_db_connection, initialize_database
+    from .database import (
+        DatabaseError,
+        IntegrityError,
+        get_db_connection,
+        initialize_database,
+        using_postgres,
+    )
 else:
-    from database import get_db_connection, initialize_database
+    from database import (
+        DatabaseError,
+        IntegrityError,
+        get_db_connection,
+        initialize_database,
+        using_postgres,
+    )
 
 
 app = Flask(__name__)
@@ -298,7 +310,7 @@ def initialize_owner_admin():
             (full_name, email, password_hash),
         )
         connection.commit()
-    except sqlite3.IntegrityError as error:
+    except IntegrityError as error:
         connection.rollback()
         raise click.ClickException(
             "Could not initialize the owner administrator; verify the database state."
@@ -319,6 +331,7 @@ def health_check():
         {
             "status": "success",
             "message": "OpportunityHub backend is running",
+            "database": "postgres" if using_postgres() else "sqlite",
         }
     )
 
@@ -385,7 +398,7 @@ def register_student():
         )
         connection.commit()
         student_id = cursor.lastrowid
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         connection.rollback()
         existing_student = connection.execute(
             "SELECT 1 FROM students WHERE lower(trim(email)) = ?",
@@ -993,10 +1006,11 @@ def get_student_dashboard():
         ).fetchall()
         categories = connection.execute(
             """
-            SELECT DISTINCT category
+            SELECT category
             FROM opportunities
             WHERE expires_at IS NULL OR date(expires_at) >= date('now')
-            ORDER BY category COLLATE NOCASE
+            GROUP BY category
+            ORDER BY lower(category), category
             """
         ).fetchall()
         saved = connection.execute(
@@ -1110,7 +1124,7 @@ def save_student_opportunity():
                 (session["student_id"], opportunity_id),
             )
             connection.commit()
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             connection.rollback()
             existing = connection.execute(
                 """
@@ -1213,7 +1227,7 @@ def apply_to_opportunity():
                 (session["student_id"], opportunity_id),
             )
             connection.commit()
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             connection.rollback()
             existing = connection.execute(
                 """
@@ -1300,7 +1314,7 @@ def register_for_opportunity():
                 (session["student_id"], opportunity_id),
             )
             connection.commit()
-        except sqlite3.IntegrityError:
+        except IntegrityError:
             connection.rollback()
             existing = connection.execute(
                 """
@@ -1612,7 +1626,7 @@ def import_opportunities_from_csv():
             )
             imported += 1
         connection.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         connection.rollback()
         return jsonify({"error": "The database changed during import. No rows were imported; preview the CSV again.", "summary": _opportunity_import_summary(results)}), 409
     except Exception:
@@ -1751,7 +1765,7 @@ def create_opportunity():
         )
         connection.commit()
         opportunity_id = cursor.lastrowid
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         connection.rollback()
         duplicate = connection.execute(
             """
@@ -1823,7 +1837,7 @@ def update_opportunity(opportunity_id):
             ),
         )
         connection.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         connection.rollback()
         duplicate = connection.execute(
             """
@@ -1973,7 +1987,7 @@ def _bootstrap_owner_admin_from_env():
         )
         connection.commit()
         print(f"Owner administrator created for {email}.")
-    except sqlite3.Error as error:
+    except DatabaseError as error:
         connection.rollback()
         print(f"Admin bootstrap failed: {error}")
     finally:
