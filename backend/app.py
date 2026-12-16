@@ -501,7 +501,7 @@ def login_admin():
             """
             SELECT id, full_name, email, password_hash
             FROM admins
-            WHERE id = 1 AND lower(trim(email)) = ?
+            WHERE lower(trim(email)) = ?
             """,
             (email.strip().lower(),),
         ).fetchone()
@@ -1995,6 +1995,61 @@ def _bootstrap_owner_admin_from_env():
 
 
 _bootstrap_owner_admin_from_env()
+
+
+def _bootstrap_coadmin_from_env():
+    """Add (or update the password of) a second administrator from environment variables.
+
+    Set OPPORTUNITYHUB_COADMIN_EMAIL, OPPORTUNITYHUB_COADMIN_PASSWORD and optionally
+    OPPORTUNITYHUB_COADMIN_NAME. The owner account must already exist. Only the person who
+    controls the server settings can add an administrator; there is no public signup.
+    """
+    email = (os.environ.get("OPPORTUNITYHUB_COADMIN_EMAIL") or "").strip().lower()
+    password = os.environ.get("OPPORTUNITYHUB_COADMIN_PASSWORD") or ""
+    full_name = (os.environ.get("OPPORTUNITYHUB_COADMIN_NAME") or "Administrator").strip()
+    if not email or not password:
+        return
+    if (
+        len(email) > 254
+        or not EMAIL_PATTERN.fullmatch(email)
+        or not ADMIN_MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH
+        or not 1 <= len(full_name) <= 120
+    ):
+        print("Co-admin skipped: invalid OPPORTUNITYHUB_COADMIN_* values.")
+        return
+    connection = get_db_connection()
+    try:
+        if not connection.execute("SELECT 1 FROM admins WHERE id = 1").fetchone():
+            print("Co-admin skipped: the owner administrator does not exist yet.")
+            return
+        existing = connection.execute(
+            "SELECT id, password_hash FROM admins WHERE lower(trim(email)) = ?", (email,)
+        ).fetchone()
+        if existing is None:
+            connection.execute(
+                """
+                INSERT INTO admins (id, full_name, email, password_hash)
+                VALUES ((SELECT COALESCE(MAX(id), 0) + 1 FROM admins), ?, ?, ?)
+                """,
+                (full_name, email, generate_password_hash(password)),
+            )
+            connection.commit()
+            print(f"Co-administrator created for {email}.")
+        elif existing["id"] != 1 and not check_password_hash(existing["password_hash"], password):
+            connection.execute(
+                "UPDATE admins SET password_hash = ?, full_name = ? WHERE id = ?",
+                (generate_password_hash(password), full_name, existing["id"]),
+            )
+            connection.commit()
+            print(f"Co-administrator password updated for {email}.")
+    except DatabaseError as error:
+        connection.rollback()
+        print(f"Co-admin setup failed: {error}")
+    finally:
+        connection.close()
+
+
+_bootstrap_coadmin_from_env()
 
 
 class NonApiPathConverter(BaseConverter):

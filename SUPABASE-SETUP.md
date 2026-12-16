@@ -50,3 +50,16 @@ It only reads the SQLite file and skips rows that already exist, so it is safe t
 - Supabase free projects can be paused after about a week without activity (as far as I know).
   Your data is kept; open the Supabase dashboard and click Restore project.
 - Keep a copy of your CSV files. Supabase also offers backups, but check which plan includes them.
+
+## Adding a second administrator (for example a teacher)
+Only you (who controls the Render settings) can do this; there is no public admin signup.
+1. Render -> your service -> **Environment** -> add these variables:
+   - `OPPORTUNITYHUB_COADMIN_EMAIL`: her email
+   - `OPPORTUNITYHUB_COADMIN_PASSWORD`: a password of 10+ characters you choose
+   - `OPPORTUNITYHUB_COADMIN_NAME`: her name (optional)
+2. Save. Render redeploys and creates her admin account on start-up.
+3. She signs in at `/admin/login` with that email and password.
+To change her password later, change the variable and redeploy. To remove her access, delete the
+variables and ask for her row to be removed in Supabase (Table Editor -> admins).
+An administrator can see all student details and edit or delete all listings, so share this only
+with someone you trust.

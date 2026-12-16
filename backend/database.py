@@ -30,10 +30,10 @@ DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 SCHEMA_SQL = """
 BEGIN IMMEDIATE;
 
--- The fixed primary key reserves this table for one owner administrator.
--- The account is created later through a secure setup process.
+-- Administrator accounts. id 1 is the owner created at first setup; extra administrators
+-- are added only by the site owner through server environment variables (no public signup).
 CREATE TABLE IF NOT EXISTS admins (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    id INTEGER PRIMARY KEY,
     full_name TEXT NOT NULL CHECK (length(trim(full_name)) > 0),
     email TEXT NOT NULL COLLATE NOCASE UNIQUE
         CHECK (length(trim(email)) > 0),
@@ -200,12 +200,14 @@ _NOW_TEXT = "to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')"
 
 PG_SCHEMA_SQL = f"""
 CREATE TABLE IF NOT EXISTS admins (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+    id INTEGER PRIMARY KEY,
     full_name TEXT NOT NULL CHECK (length(trim(full_name)) > 0),
     email TEXT NOT NULL UNIQUE CHECK (length(trim(email)) > 0),
     password_hash TEXT NOT NULL CHECK (length(trim(password_hash)) > 0),
     created_at TEXT NOT NULL DEFAULT ({_NOW_TEXT})
 );
+-- Databases created before co-administrators existed still carry the "id = 1" rule.
+ALTER TABLE admins DROP CONSTRAINT IF EXISTS admins_id_check;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_admins_email_ci ON admins (lower(email));
 
 CREATE TABLE IF NOT EXISTS students (
