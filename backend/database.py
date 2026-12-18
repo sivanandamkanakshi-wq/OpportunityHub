@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS opportunities (
         CHECK (work_mode IN ('remote', 'onsite', 'hybrid')),
     application_url TEXT,
     expires_at TEXT,
+    season TEXT NOT NULL DEFAULT 'any'
+        CHECK (season IN ('any', 'summer', 'winter')),
     created_by_admin_id INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -232,10 +234,14 @@ CREATE TABLE IF NOT EXISTS opportunities (
     work_mode TEXT NOT NULL CHECK (work_mode IN ('remote', 'onsite', 'hybrid')),
     application_url TEXT,
     expires_at TEXT,
+    season TEXT NOT NULL DEFAULT 'any' CHECK (season IN ('any', 'summer', 'winter')),
     created_by_admin_id INTEGER NOT NULL REFERENCES admins (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
     created_at TEXT NOT NULL DEFAULT ({_NOW_TEXT}),
     updated_at TEXT NOT NULL DEFAULT ({_NOW_TEXT})
 );
+-- Databases created before seasons existed get the column here; existing rows become 'any'.
+ALTER TABLE opportunities ADD COLUMN IF NOT EXISTS season TEXT NOT NULL DEFAULT 'any'
+    CHECK (season IN ('any', 'summer', 'winter'));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_opportunities_listing_unique
     ON opportunities (lower(trim(title)), lower(trim(company_name)), lower(trim(location)));
 CREATE INDEX IF NOT EXISTS idx_opportunities_type_created_at
@@ -568,6 +574,17 @@ def initialize_database() -> None:
         if "expires_at" not in opportunity_columns:
             connection.execute("ALTER TABLE opportunities ADD COLUMN expires_at TEXT")
         _migrate_opportunity_type_check(connection)
+        opportunity_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(opportunities)")
+        }
+        if "season" not in opportunity_columns:
+            # Existing listings keep working and are treated as 'any time'.
+            connection.execute(
+                """
+                ALTER TABLE opportunities ADD COLUMN season TEXT NOT NULL DEFAULT 'any'
+                    CHECK (season IN ('any', 'summer', 'winter'))
+                """
+            )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_opportunities_type_created_at

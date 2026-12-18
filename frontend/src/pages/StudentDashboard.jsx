@@ -16,7 +16,7 @@ function OpportunityCard({ item, saved, participation, onAction }) {
   return (
     <article className="opp-card">
       <div className="opp-top">
-        <span className="badge">{item.opportunity_type}</span>
+        <span className="badge">{item.opportunity_type}{item.season && item.season !== "any" ? ` · ${item.season}` : ""}</span>
         <button className={`save-button${saved ? " is-saved" : ""}`} type="button" aria-pressed={saved}
           onClick={() => onAction(saved ? "unsave" : "save", item.id)}>{saved ? "Saved" : "Save"}</button>
       </div>
@@ -199,6 +199,7 @@ export default function StudentDashboard() {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [selectedType, setSelectedType] = useState("");
+  const [selectedSeason, setSelectedSeason] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -218,6 +219,7 @@ export default function StudentDashboard() {
     try {
       const query = new URLSearchParams();
       if (selectedType) query.set("type", selectedType);
+      if (selectedSeason) query.set("season", selectedSeason);
       if (selectedCategory) query.set("category", selectedCategory);
       if (search) query.set("q", search);
       const suffix = query.toString() ? `?${query}` : "";
@@ -236,7 +238,7 @@ export default function StudentDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [navigate, search, selectedCategory, selectedType]);
+  }, [navigate, search, selectedCategory, selectedType, selectedSeason]);
 
   useEffect(() => { loadDashboard(); }, [loadDashboard]);
 
@@ -308,10 +310,13 @@ export default function StudentDashboard() {
           <section className="panel" id="discover" aria-labelledby="discover-title">
             <div className="panel-head"><h2 id="discover-title">Explore opportunities</h2><p className="panel-note">{loading ? "Loading opportunities…" : `${data?.opportunities?.length || 0} ${(data?.opportunities?.length || 0) === 1 ? "listing" : "listings"} found`}</p></div>
             <div className="chip-row" role="group" aria-label="Filter opportunities by type">
-              {[["", "All"], ["internship", "Internships"], ["job", "Jobs"], ["workshop", "Workshops"], ["hackathon", "Hackathons"], ["scholarship", "Scholarships (legacy)"]].map(([value, label]) => (
-                <button className={`chip${selectedType === value ? " is-selected" : ""}`} type="button" key={value}
-                  aria-pressed={selectedType === value} onClick={() => setSelectedType(value)}>{label}</button>
-              ))}
+              {[["", "", "All"], ["internship", "", "Internships"], ["internship", "summer", "Summer internships"], ["internship", "winter", "Winter internships"], ["job", "", "Jobs"], ["workshop", "", "Workshops"], ["hackathon", "", "Hackathons"], ["scholarship", "", "Scholarships (legacy)"]].map(([value, season, label]) => {
+                const isSelected = selectedType === value && selectedSeason === season;
+                return (
+                  <button className={`chip${isSelected ? " is-selected" : ""}`} type="button" key={`${value}-${season}`}
+                    aria-pressed={isSelected} onClick={() => { setSelectedType(value); setSelectedSeason(season); }}>{label}</button>
+                );
+              })}
             </div>
             <div className="filters" style={{ gridTemplateColumns: "minmax(220px, 320px)" }}>
               <label className="sr-only" htmlFor="student-category-filter">Filter by category</label>

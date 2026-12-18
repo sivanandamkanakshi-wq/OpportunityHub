@@ -11,6 +11,7 @@ const EMPTY_DRAFT = {
   description: "",
   location: "",
   work_mode: "remote",
+  season: "any",
   application_url: "",
   expires_at: ""
 };
@@ -150,6 +151,7 @@ export default function AdminDashboard() {
       description: item.description || "",
       location: item.location || "",
       work_mode: item.work_mode || "remote",
+      season: item.season || "any",
       application_url: item.application_url || "",
       expires_at: item.expires_at || ""
     } : EMPTY_DRAFT);
@@ -337,7 +339,7 @@ export default function AdminDashboard() {
               <thead><tr><th>Opportunity</th><th>Type</th><th>Location</th><th>Status</th><th>Responses</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{visibleOpportunities.map((item) => <tr key={item.id}>
                 <td><span className="table-primary">{item.title}</span><span className="table-secondary">{item.company_name}</span></td>
-                <td><span className="badge">{item.opportunity_type}</span></td>
+                <td><span className="badge">{item.opportunity_type}{item.season && item.season !== "any" ? ` · ${item.season}` : ""}</span></td>
                 <td>{item.location}<span className="table-secondary">{item.category}</span></td>
                 <td><span className={`status is-${item.status === "expired" ? "expired" : "active"}`}>{item.status}</span></td>
                 <td>{Number(item.response_count) || 0}</td>
@@ -356,7 +358,7 @@ export default function AdminDashboard() {
               <input id="opportunity-csv-file" type="file" accept=".csv,text/csv" onChange={(event) => { setImportFile(event.target.files?.[0] || null); setImportPreview(null); setImportMessage(""); }} />
               <button className="btn btn-primary" type="button" onClick={previewCsvImport} disabled={!importFile || previewingImport || importing}>{previewingImport ? "Checking file…" : "Preview import"}</button>
             </div>
-            <p className="csv-help">CSV UTF-8 format · Maximum 500 rows and 2 MB. Type: internship, job, workshop or hackathon. Mode: remote, onsite or hybrid. Deadline: YYYY-MM-DD (optional).</p>
+            <p className="csv-help">CSV UTF-8 format · Maximum 500 rows and 2 MB. Type: internship, job, workshop or hackathon. Mode: remote, onsite or hybrid. Deadline: YYYY-MM-DD (optional). Season (optional column): summer, winter or any.</p>
             {importMessage && <p className="inline-message" role="status">{importMessage}</p>}
             {importPreview && <>
               <div className="csv-summary-grid">
@@ -443,6 +445,7 @@ export default function AdminDashboard() {
           <div className="dialog-grid">
             <div><label htmlFor="f-location">Location</label><input id="f-location" value={draft.location} onChange={(event) => setDraft({ ...draft, location: event.target.value })} maxLength={160} placeholder="Remote or city" required /></div>
             <div><label htmlFor="f-mode">Work mode</label><select id="f-mode" value={draft.work_mode} onChange={(event) => setDraft({ ...draft, work_mode: event.target.value })} required><option value="remote">Remote</option><option value="onsite">On-site</option><option value="hybrid">Hybrid</option></select></div>
+            <div><label htmlFor="f-season">Season <span className="field-optional">For internships</span></label><select id="f-season" value={draft.season} onChange={(event) => setDraft({ ...draft, season: event.target.value })}><option value="any">Any time</option><option value="summer">Summer</option><option value="winter">Winter</option></select></div>
           </div>
           <div className="dialog-grid">
             <div><label htmlFor="f-url">Application URL <span className="field-optional">Optional</span></label><input id="f-url" type="url" value={draft.application_url} onChange={(event) => setDraft({ ...draft, application_url: event.target.value })} placeholder="https://" /></div>

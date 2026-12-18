@@ -122,6 +122,8 @@ APPLICATION_STATUSES = {
 }
 REGISTRATION_STATUSES = {"registered", "confirmed", "attended", "cancelled"}
 WORK_MODES = {"remote", "onsite", "hybrid"}
+SEASONS = {"any", "summer", "winter"}
+SEASON_ALIASES = {"": "any", "all": "any", "anytime": "any", "any time": "any", "year-round": "any", "year round": "any"}
 
 
 def _read_json_object():
@@ -172,6 +174,12 @@ def _validate_opportunity_payload(payload):
     if work_mode not in WORK_MODES:
         errors["work_mode"] = "Choose remote, onsite, or hybrid."
 
+    raw_season = payload.get("season")
+    season = raw_season.strip().lower() if isinstance(raw_season, str) else ("" if raw_season is None else None)
+    season = SEASON_ALIASES.get(season, season)
+    if season not in SEASONS:
+        errors["season"] = "Choose summer, winter, or any time."
+
     application_url = payload.get("application_url")
     if application_url is None or application_url == "":
         application_url = None
@@ -205,6 +213,7 @@ def _validate_opportunity_payload(payload):
         "category": category,
         "location": location,
         "work_mode": work_mode,
+        "season": season,
         "application_url": application_url,
         "expires_at": expires_at,
     }, None
@@ -225,7 +234,7 @@ def _serialize_opportunity(row):
 def _opportunity_select_sql():
     return """
         SELECT id, title, company_name, description, opportunity_type,
-               category, location, work_mode, application_url, expires_at,
+               category, location, work_mode, season, application_url, expires_at,
                created_by_admin_id, created_at, updated_at
         FROM opportunities
     """
@@ -345,7 +354,7 @@ def list_public_opportunities():
         opportunities = connection.execute(
             """
             SELECT id, title, company_name, description, opportunity_type,
-                   category, location, work_mode, application_url, expires_at
+                   category, location, work_mode, season, application_url, expires_at
             FROM opportunities
             WHERE expires_at IS NULL OR date(expires_at) >= date('now')
             ORDER BY created_at DESC, id DESC
@@ -923,7 +932,7 @@ def get_student_matches():
         rows = connection.execute(
             """
             SELECT id, title, company_name, description, opportunity_type, category,
-                   location, work_mode, application_url, expires_at
+                   location, work_mode, season, application_url, expires_at
             FROM opportunities
             WHERE expires_at IS NULL OR date(expires_at) >= date('now')
             ORDER BY created_at DESC
@@ -954,8 +963,11 @@ def get_student_dashboard():
     search_term = request.args.get("q", "").strip()
     opportunity_type = request.args.get("type", "").strip().lower()
     category = request.args.get("category", "").strip()
+    season_filter = request.args.get("season", "").strip().lower()
     if opportunity_type and opportunity_type not in OPPORTUNITY_TYPES:
         return jsonify({"error": "Unsupported opportunity type."}), 400
+    if season_filter and season_filter not in {"summer", "winter"}:
+        return jsonify({"error": "Season must be summer or winter."}), 400
     if len(category) > 100:
         return jsonify({"error": "Category must be 100 characters or fewer."}), 400
 
@@ -964,6 +976,9 @@ def get_student_dashboard():
     if opportunity_type:
         conditions.append("opportunity_type = ?")
         parameters.append(opportunity_type)
+    if season_filter:
+        conditions.append("season = ?")
+        parameters.append(season_filter)
     if category:
         conditions.append("lower(category) = lower(?)")
         parameters.append(category)
@@ -1016,7 +1031,7 @@ def get_student_dashboard():
         saved = connection.execute(
             """
             SELECT o.id, o.title, o.company_name, o.description,
-                   o.opportunity_type, o.category, o.location, o.work_mode,
+                   o.opportunity_type, o.category, o.location, o.work_mode, o.season,
                    o.application_url, o.expires_at, o.created_by_admin_id,
                    o.created_at, o.updated_at, s.created_at AS saved_at
             FROM saved_opportunities AS s
@@ -1433,7 +1448,7 @@ def get_admin_opportunities():
         opportunities = connection.execute(
             """
             SELECT o.id, o.title, o.company_name, o.description,
-                   o.opportunity_type, o.category, o.location, o.work_mode,
+                   o.opportunity_type, o.category, o.location, o.work_mode, o.season,
                    o.application_url, o.expires_at, o.created_by_admin_id,
                    o.created_at, o.updated_at,
                    COUNT(DISTINCT a.id) AS application_count,
@@ -1458,6 +1473,8 @@ CSV_OPPORTUNITY_HEADERS = [
     "Title", "Company", "Type", "Category", "Location", "Mode",
     "Description", "Application URL", "Deadline",
 ]
+# "Season" is an optional tenth column: summer, winter or any (blank means any).
+CSV_OPPORTUNITY_HEADERS_WITH_SEASON = CSV_OPPORTUNITY_HEADERS + ["Season"]
 MAX_OPPORTUNITY_CSV_BYTES = 2 * 1024 * 1024
 MAX_OPPORTUNITY_CSV_ROWS = 500
 
@@ -1481,10 +1498,10 @@ def _read_opportunity_csv():
     try:
         reader = csv.DictReader(io.StringIO(content, newline=""))
         headers = [str(header or "").strip() for header in (reader.fieldnames or [])]
-        if headers != CSV_OPPORTUNITY_HEADERS:
+        if headers not in (CSV_OPPORTUNITY_HEADERS, CSV_OPPORTUNITY_HEADERS_WITH_SEASON):
             return None, (jsonify({
                 "error": "CSV columns do not match the template.",
-                "expected_headers": CSV_OPPORTUNITY_HEADERS,
+                "expected_headers": CSV_OPPORTUNITY_HEADERS_WITH_SEASON,
                 "received_headers": headers,
             }), 400)
 
@@ -1509,6 +1526,7 @@ def _read_opportunity_csv():
                 "description": values.get("Description", ""),
                 "application_url": values.get("Application URL", ""),
                 "expires_at": values.get("Deadline", ""),
+                "season": values.get("Season", ""),
             }
             rows.append({"line": line_number, "raw": payload})
     except csv.Error:
@@ -1575,7 +1593,7 @@ def download_opportunity_import_template():
     """Download the official CSV template used by bulk opportunity import."""
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(CSV_OPPORTUNITY_HEADERS)
+    writer.writerow(CSV_OPPORTUNITY_HEADERS_WITH_SEASON)
     return Response(
         output.getvalue(),
         mimetype="text/csv; charset=utf-8",
@@ -1617,12 +1635,12 @@ def import_opportunities_from_csv():
             connection.execute(
                 """INSERT INTO opportunities (
                     title, company_name, description, opportunity_type, category,
-                    location, work_mode, application_url, expires_at, created_by_admin_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    location, work_mode, season, application_url, expires_at, created_by_admin_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (opportunity["title"], opportunity["company_name"], opportunity["description"],
                  opportunity["opportunity_type"], opportunity["category"], opportunity["location"],
-                 opportunity["work_mode"], opportunity["application_url"], opportunity["expires_at"],
-                 session["admin_id"]),
+                 opportunity["work_mode"], opportunity["season"], opportunity["application_url"],
+                 opportunity["expires_at"], session["admin_id"]),
             )
             imported += 1
         connection.commit()
@@ -1746,9 +1764,9 @@ def create_opportunity():
             """
             INSERT INTO opportunities (
                 title, company_name, description, opportunity_type, category,
-                location, work_mode, application_url, expires_at, created_by_admin_id
+                location, work_mode, season, application_url, expires_at, created_by_admin_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 opportunity["title"],
@@ -1758,6 +1776,7 @@ def create_opportunity():
                 opportunity["category"],
                 opportunity["location"],
                 opportunity["work_mode"],
+                opportunity["season"],
                 opportunity["application_url"],
                 opportunity["expires_at"],
                 session["admin_id"],
@@ -1820,7 +1839,7 @@ def update_opportunity(opportunity_id):
             UPDATE opportunities
             SET title = ?, company_name = ?, description = ?,
                 opportunity_type = ?, category = ?, location = ?, work_mode = ?,
-                application_url = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
+                season = ?, application_url = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """,
             (
@@ -1831,6 +1850,7 @@ def update_opportunity(opportunity_id):
                 opportunity["category"],
                 opportunity["location"],
                 opportunity["work_mode"],
+                opportunity["season"],
                 opportunity["application_url"],
                 opportunity["expires_at"],
                 opportunity_id,
